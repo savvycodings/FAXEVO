@@ -468,10 +468,20 @@ def process_video(req: ProcessRequest):
                             "z": round(lm.z * z_scale, 6),
                             "visibility": round(lm.visibility, 6)
                         }
-                    pose_sequence.append({
-                        "frame_idx": total_frames,
-                        "landmarks": landmarks
-                    })
+                    # Hip-centered meters; mirror modal_app.py for Smart 3D / correction parity.
+                    world = {}
+                    if results.pose_world_landmarks:
+                        for idx, lm in enumerate(results.pose_world_landmarks.landmark):
+                            name = mp_pose.PoseLandmark(idx).name
+                            world[name] = {
+                                "x": round(float(lm.x), 6),
+                                "y": round(float(lm.y), 6),
+                                "z": round(float(lm.z), 6),
+                            }
+                    entry = {"frame_idx": total_frames, "landmarks": landmarks}
+                    if world:
+                        entry["world"] = world
+                    pose_sequence.append(entry)
 
                 if yolo_enabled and yolo_model is not None:
                     try:

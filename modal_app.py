@@ -520,7 +520,17 @@ def run_video_analysis(video_path, impact_frame_indices=None):
                     "z": lm.z * z_scale,
                     "visibility": lm.visibility,
                 }
-            frames_data.append({"frame": frame_count, "landmarks": landmarks})
+            # Hip-centered meters — already in world space; do NOT crop-remap.
+            # Smart 3D / pose-correction need this; image landmarks alone are depth-weak.
+            world = {}
+            if results.pose_world_landmarks:
+                for idx, lm in enumerate(results.pose_world_landmarks.landmark):
+                    name = mp_pose.PoseLandmark(idx).name
+                    world[name] = {"x": float(lm.x), "y": float(lm.y), "z": float(lm.z)}
+            row = {"frame": frame_count, "landmarks": landmarks}
+            if world:
+                row["world"] = world
+            frames_data.append(row)
 
         if yolo_enabled and yolo_model is not None:
             new_rows, prev_tracks, next_track_num = _run_yolo_on_frame(
@@ -566,8 +576,10 @@ def run_video_analysis(video_path, impact_frame_indices=None):
         "imgsz": yolo_imgsz,
     }
 
+    world_n = sum(1 for r in frames_data if isinstance(r.get("world"), dict) and len(r["world"]) >= 8)
     print(
-        f"MediaPipe complete: {frame_count} frames, {len(frames_data)} pose rows; "
+        f"MediaPipe complete: {frame_count} frames, {len(frames_data)} pose rows, "
+        f"world={world_n}; "
         f"YOLO: {len(yolo_rows)} detections on {yolo_summary['detected_frames']} frames"
     )
 
