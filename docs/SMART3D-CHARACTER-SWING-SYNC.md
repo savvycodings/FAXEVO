@@ -1,17 +1,17 @@
 # Smart 3D Character Swing Sync — Current State & Next Steps
 
-Status as of 2026-12-07 (FE kitchen-sink depth/world V4).  
+Status as of 2026-12-07 (FE kitchen-sink depth/world V5 — arms).  
 Scope: post-analysis **Smart 3D → Compare / Overlay** Three.js GLB figures, and how they should eventually reuse the same contact-timing work we already built for Magic Shot / Fun Control / Ideal Form.
 
-### V4 kitchen-sink (no SAM / no HF)
+### V4–V5 kitchen-sink (no SAM / no HF)
 
-Throw-everything-at-depth for the sit-vs-crouch foreshortening bug:
+Throw-everything-at-depth for foreshortening (sit-vs-crouch legs, flat arms):
 
 | Layer | What landed |
 | --- | --- |
-| Hybrid fuse | Image lateral silhouette + **world-dominated forward depth** on legs (`DEPTH_FROM_WORLD≈0.88`) |
+| Hybrid fuse | Image lateral silhouette + **world-dominated forward depth** on **legs** (`≈0.88`) and **arms** (shoulders `≈0.72`, elbow/wrist `≈0.85`). Lateral always from image — never L/R rename |
 | Depth prior | Analyzer emits `depth_prior` (fused image-z + world-z); FE synthesizes the same on older clips |
-| Anatomy | Bone-length restore (thigh/shin → calib lengths, bias knees **back**), thigh pitch clamp, min hip height |
+| Anatomy | Bone-length restore: thigh/shin (knees **back**) + upper-arm/forearm (reach keep-dir + world hint); thigh pitch clamp; min hip height |
 | Temporal | Stick EMA + extra Z lag on hips/knees/ankles |
 | Modal parity | `POSE_MODEL_COMPLEXITY=2` on **user + train** (re-index library after deploy) |
 | Ideal Form | Prefer same stroke / lob neighbour before falling back to top-1 Drive |
