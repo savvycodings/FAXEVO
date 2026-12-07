@@ -30,7 +30,8 @@ image = (
     # at runtime; sensitive keys (HF_TOKEN, SAM3D_ENABLED) stay in the secret.
     .env(
         {
-            "POSE_MODEL_COMPLEXITY": "1",
+            # Match train_modal_app.py (=2). Complexity mismatch skews pose embeddings vs library.
+            "POSE_MODEL_COMPLEXITY": "2",
             "MESH_ENRICHMENT_ENABLED": "1",
             "MESH_IMPACT_WINDOW": "10",
             "YOLO_DETECTION_ENABLED": "1",
@@ -425,9 +426,9 @@ def run_video_analysis(video_path, impact_frame_indices=None):
         # When cropping to the player each frame, run per-frame detection (no video tracking)
         # so a shifting crop can't drag the tracker; otherwise keep temporal tracking.
         static_image_mode=player_crop_enabled,
-        # model_complexity must match train_modal_app.py (=1) so query and library
+        # model_complexity must match train_modal_app.py (=2) so query and library
         # landmarks come from the same estimator (sequence-ensemble parity).
-        model_complexity=_env_int("POSE_MODEL_COMPLEXITY", 1, 0, 2),
+        model_complexity=_env_int("POSE_MODEL_COMPLEXITY", 2, 0, 2),
         enable_segmentation=False,
         min_detection_confidence=0.5,
     )
@@ -527,9 +528,25 @@ def run_video_analysis(video_path, impact_frame_indices=None):
                 for idx, lm in enumerate(results.pose_world_landmarks.landmark):
                     name = mp_pose.PoseLandmark(idx).name
                     world[name] = {"x": float(lm.x), "y": float(lm.y), "z": float(lm.z)}
+            # Non-HF depth prior: fuse image landmark z with world z (relative).
+            # FE hybrid uses this to harden knee-back / anti-sit without SAM/DepthAnything.
+            depth_prior = {}
+            for name, lm in landmarks.items():
+                z_img = float(lm.get("z") or 0.0)
+                z_w = float(world[name]["z"]) if name in world else None
+                if z_w is None:
+                    depth_prior[name] = {"z": z_img, "source": "image_z"}
+                else:
+                    # World is meters (hip-centered); image z is relative — blend lightly.
+                    depth_prior[name] = {
+                        "z": 0.55 * z_img + 0.45 * z_w,
+                        "source": "fused",
+                    }
             row = {"frame": frame_count, "landmarks": landmarks}
             if world:
                 row["world"] = world
+            if depth_prior:
+                row["depth_prior"] = depth_prior
             frames_data.append(row)
 
         if yolo_enabled and yolo_model is not None:

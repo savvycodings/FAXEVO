@@ -370,11 +370,14 @@ def process_video(req: ProcessRequest):
         player_crop_pad = _env_float("PLAYER_CROP_PAD", 0.25)
         player_crop_ema = _env_float("PLAYER_CROP_EMA", 0.5)
 
+        # Must match modal_app.py POSE_MODEL_COMPLEXITY default (=2).
+        pose_complexity = int(os.environ.get("POSE_MODEL_COMPLEXITY", "2") or "2")
+        pose_complexity = max(0, min(2, pose_complexity))
         mp_pose_obj = mp_pose.Pose(
             # Per-frame detection when cropping (mirrors modal_app.py) so a shifting crop
             # cannot drag MediaPipe's video tracker.
             static_image_mode=player_crop_enabled,
-            model_complexity=1,
+            model_complexity=pose_complexity,
             enable_segmentation=False,
             min_detection_confidence=0.5
         )
@@ -478,9 +481,22 @@ def process_video(req: ProcessRequest):
                                 "y": round(float(lm.y), 6),
                                 "z": round(float(lm.z), 6),
                             }
+                    depth_prior = {}
+                    for name, lm in landmarks.items():
+                        z_img = float(lm.get("z") or 0.0)
+                        z_w = float(world[name]["z"]) if name in world else None
+                        if z_w is None:
+                            depth_prior[name] = {"z": round(z_img, 6), "source": "image_z"}
+                        else:
+                            depth_prior[name] = {
+                                "z": round(0.55 * z_img + 0.45 * z_w, 6),
+                                "source": "fused",
+                            }
                     entry = {"frame_idx": total_frames, "landmarks": landmarks}
                     if world:
                         entry["world"] = world
+                    if depth_prior:
+                        entry["depth_prior"] = depth_prior
                     pose_sequence.append(entry)
 
                 if yolo_enabled and yolo_model is not None:
@@ -623,7 +639,7 @@ def process_video(req: ProcessRequest):
         extraction_meta = {
             "processed_at": _utc_now_iso(),
             "sampler": {"stride": pose_stride},
-            "model": {"provider": "mediapipe", "name": "pose", "model_complexity": 1},
+            "model": {"provider": "mediapipe", "name": "pose", "model_complexity": pose_complexity},
             "impact_frame_resolved": impact_frame_resolved,
             "pose_enrichment": pose_enrichment,
             "yolo_summary": {

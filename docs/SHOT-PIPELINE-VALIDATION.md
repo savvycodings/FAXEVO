@@ -75,12 +75,14 @@ Today both sides use the proxy (`AllowedModels="mediapipe"`, `analyzer_image = i
 
 ### F3 — HIGH: train vs inference MediaPipe mismatch
 
-The two pose extractors are configured differently:
+**Status (2026-12-07):** both paths default to `POSE_MODEL_COMPLEXITY=2` and stride-1 pose sampling. Re-index / re-train the library after deploying so embeddings match the heavier estimator.
 
-- Training: `model_complexity=1`, processes **every 5th frame** ([train_modal_app.py](../train_modal_app.py):294,332).
-- Inference: `model_complexity=0`, processes **every frame** ([modal_app.py](../modal_app.py):340-345).
+Historically the extractors were configured differently:
 
-Different model complexity yields different landmark coordinates for the same pose, so the user's pose embedding has a systematic offset from the library embeddings of the same shot. Fix: use identical `model_complexity` (and ideally a consistent sampling policy) on both paths, then re-index the library.
+- Training: `model_complexity=1`, every 5th frame.
+- Inference: `model_complexity=0`, every frame.
+
+Different model complexity yields different landmark coordinates for the same pose, so the user's pose embedding has a systematic offset from the library embeddings of the same shot.
 
 ### F4 — HIGH: swing-phase mismatch (which frame is "the shot")
 

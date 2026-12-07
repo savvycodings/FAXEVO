@@ -1,7 +1,22 @@
 # Smart 3D Character Swing Sync — Current State & Next Steps
 
-Status as of 2026-11-27 (FE `7420bd8`).  
+Status as of 2026-12-07 (FE kitchen-sink depth/world V4).  
 Scope: post-analysis **Smart 3D → Compare / Overlay** Three.js GLB figures, and how they should eventually reuse the same contact-timing work we already built for Magic Shot / Fun Control / Ideal Form.
+
+### V4 kitchen-sink (no SAM / no HF)
+
+Throw-everything-at-depth for the sit-vs-crouch foreshortening bug:
+
+| Layer | What landed |
+| --- | --- |
+| Hybrid fuse | Image lateral silhouette + **world-dominated forward depth** on legs (`DEPTH_FROM_WORLD≈0.88`) |
+| Depth prior | Analyzer emits `depth_prior` (fused image-z + world-z); FE synthesizes the same on older clips |
+| Anatomy | Bone-length restore (thigh/shin → calib lengths, bias knees **back**), thigh pitch clamp, min hip height |
+| Temporal | Stick EMA + extra Z lag on hips/knees/ankles |
+| Modal parity | `POSE_MODEL_COMPLEXITY=2` on **user + train** (re-index library after deploy) |
+| Ideal Form | Prefer same stroke / lob neighbour before falling back to top-1 Drive |
+
+SAM-3D Body intentionally out of scope until Hugging Face is enabled.
 
 ---
 
