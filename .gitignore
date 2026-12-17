@@ -31,3 +31,7 @@ planningformesh/
 
 # nested standalone repos are pushed separately to FEXevo / BEXevo
 # keep folders as pointers via submodule after first FE/BE push
+
+# Local drill video staging. Served from Railway, never commit.
+drillsMEDIA/
+
