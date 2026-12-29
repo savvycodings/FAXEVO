@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import io
 import os
+import shutil
+import subprocess
 import threading
 import time
 from typing import Any, Optional
@@ -30,6 +32,11 @@ import uvicorn
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
+
+try:
+    import lameenc
+except Exception:
+    lameenc = None  # type: ignore[assignment]
 
 # Resemble's chatterbox expects perth.PerthImplicitWatermarker; the PyPI `perth`
 # stub does not ship it. Provide a no-op so multilingual TTS can load.
@@ -82,7 +89,7 @@ class SpeechRequest(BaseModel):
     input: str = Field(..., min_length=1)
     model: Optional[str] = None
     voice: Optional[str] = None
-    response_format: Optional[str] = "wav"
+    response_format: Optional[str] = "mp3"
     language: Optional[str] = None
     audio_prompt_path: Optional[str] = None
     exaggeration: Optional[float] = None
@@ -138,9 +145,8 @@ def audio_speech(
     prompt = (body.audio_prompt_path or VOICE_REF or "").strip() or None
     exaggeration = body.exaggeration if body.exaggeration is not None else DEFAULT_EXAG
     cfg_weight = body.cfg_weight if body.cfg_weight is not None else DEFAULT_CFG
-    fmt = (body.response_format or "wav").lower()
-    if fmt not in ("wav", "pcm"):
-        # Coach asks for wav; refuse exotic formats rather than lie.
+    fmt = (body.response_format or "mp3").lower()
+    if fmt not in ("wav", "pcm", "mp3"):
         raise HTTPException(400, f"unsupported response_format: {fmt}")
 
     model = get_model()
@@ -172,15 +178,63 @@ def audio_speech(
         if audio_np.ndim > 1 and audio_np.shape[0] <= 8:
             audio_np = audio_np.T
 
-    buf = io.BytesIO()
-    sf.write(buf, audio_np, int(model.sr), format="WAV", subtype="PCM_16")
-    audio = buf.getvalue()
+    wav_buf = io.BytesIO()
+    sf.write(wav_buf, audio_np, int(model.sr), format="WAV", subtype="PCM_16")
+    wav_bytes = wav_buf.getvalue()
+    audio = wav_bytes
+    media_type = "audio/wav"
+    if fmt == "mp3":
+        mp3 = encode_mp3(audio_np, int(model.sr), wav_bytes)
+        if mp3:
+            audio = mp3
+            media_type = "audio/mpeg"
     print(
         f"[chatterbox] gen ok lang={lang} chars={len(text)} "
-        f"sec={time.time() - t0:.2f} bytes={len(audio)}",
+        f"sec={time.time() - t0:.2f} bytes={len(audio)} fmt={media_type}",
         flush=True,
     )
-    return Response(content=audio, media_type="audio/wav")
+    return Response(content=bytes(audio), media_type=media_type)
+
+
+def encode_mp3(audio_np: np.ndarray, sample_rate: int, wav_bytes: bytes) -> Optional[bytes]:
+    pcm = np.clip(np.asarray(audio_np, dtype=np.float32), -1.0, 1.0)
+    if pcm.ndim > 1:
+        pcm = np.squeeze(pcm)
+    pcm_i16 = (pcm * 32767.0).astype(np.int16)
+    if lameenc is not None:
+        try:
+            encoder = lameenc.Encoder()
+            encoder.set_bit_rate(64)
+            encoder.set_in_sample_rate(sample_rate)
+            encoder.set_channels(1)
+            encoder.set_quality(2)
+            return bytes(encoder.encode(pcm_i16.tobytes()) + encoder.flush())
+        except Exception as e:
+            print(f"[chatterbox] lameenc mp3 failed: {e}", flush=True)
+    ffmpeg = os.environ.get("FFMPEG_PATH", "").strip() or shutil.which("ffmpeg")
+    if not ffmpeg:
+        return None
+    try:
+        proc = subprocess.run(
+            [ffmpeg, "-hide_banner", "-loglevel", "error", "-f", "wav", "-i", "pipe:0", "-codec:a", "libmp3lame", "-b:a", "64k", "-f", "mp3", "pipe:1"],
+            input=wav_bytes,
+            capture_output=True,
+            check=False,
+        )
+        if proc.returncode == 0 and proc.stdout:
+            return proc.stdout
+        print(f"[chatterbox] ffmpeg mp3 failed: {proc.stderr[-200:]!r}", flush=True)
+    except Exception as e:
+        print(f"[chatterbox] ffmpeg mp3 failed: {e}", flush=True)
+    return None
+
+
+def warm_generate() -> None:
+    model = get_model()
+    t0 = time.time()
+    with _lock:
+        model.generate("Ready.", language_id=LANGUAGE)
+    print(f"[chatterbox] warmup gen in {time.time() - t0:.2f}s", flush=True)
 
 
 @app.post("/v1/load")
@@ -190,9 +244,9 @@ def load_model():
 
 
 if __name__ == "__main__":
-    # Warm on boot so the first coach speech isn't a cold download.
+    # Warm on boot so the first coach speech isn't a cold download or CUDA compile.
     try:
-        get_model()
+        warm_generate()
     except Exception as e:
         print(f"[chatterbox] warm-load failed (will retry on first request): {e}", flush=True)
     uvicorn.run(app, host=HOST, port=PORT, log_level="info")
